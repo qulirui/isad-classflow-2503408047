@@ -1,0 +1,18 @@
+PASS TC-01 合法名单完整导入 | {"total":3,"success":3,"skipped":0}
+PASS TC-02 非法学号被跳过且保留行号 | 第 3 行学号“2503408”不是 8–12 位数字，已跳过
+PASS TC-03 重复学号被检测 | 第 4 行学号“2503408001”重复，已跳过
+PASS TC-04 追加导入检测已有学号 | 已有名单学号集合已参与去重
+PASS TC-05 专业缺失归一化为未填写 | 未填写
+PASS TC-06 导入汇总成功与跳过数量正确 | {"total":5,"success":2,"skipped":3}
+PASS TC-07 8位与12位学号边界合法 | 8位、12位均通过
+PASS TC-08 7位与13位学号边界非法 | 7位、13位均跳过
+PASS TC-09 选项人数与占比正确 | {"counts":[1,2,0,0],"percentages":[33.3,66.7,0,0]}
+PASS TC-10 正确率与无效答卷统计正确 | {"correctRate":66.7,"invalidCount":2}
+PASS TC-11 空作答返回空状态而不抛异常 | correctRate=null
+PASS TC-12 CSV字段与公式注入防护正确 | BOM、表头、转义、正确率均存在
+PASS TC-13 原有CSV解析功能保持可用 | 识别 2 行、4 列
+PASS TC-14 名单JSON字段口径保持兼容 | 序号,学号,姓名,专业,状态,备注
+SUMMARY total=14 passed=14 failed=0
+
+node --check classflow.js: PASS (无输出)
+node --check classflow-cloud.js: PASS (无输出)

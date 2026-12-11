@@ -1,0 +1,17 @@
+{
+  "question": {
+    "id": 101,
+    "room": "TEST-LOCAL",
+    "stem": "信息系统的核心功能是什么？",
+    "options": ["数据采集", "数据处理", "随机删除", "用户管理"],
+    "answer_index": 1,
+    "published": true
+  },
+  "answers": [
+    {"id": 1, "question_id": 101, "display_name": "虚拟学生甲", "choice": 1},
+    {"id": 2, "question_id": 101, "display_name": "虚拟学生乙", "choice": 1},
+    {"id": 3, "question_id": 101, "display_name": "虚拟学生丙", "choice": 0},
+    {"id": 4, "question_id": 101, "display_name": "异常答卷", "choice": 99}
+  ],
+  "notice": "本文件为本地mock测试数据，禁止替换为线上生产数据。"
+}

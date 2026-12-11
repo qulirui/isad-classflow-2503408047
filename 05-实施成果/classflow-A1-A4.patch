@@ -1,0 +1,478 @@
+--- a/classflow.js
++++ b/classflow.js
+@@ -35,7 +35,8 @@
+     rosterView: {filter:"全部", keyword:""},
+     xlsxPromise: null,
+     githubToken: "",
+-    live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[]}
++    live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[]},
++    lastStats: null
+   };
+ 
+   function cloud(){ return window.ClassFlowCloud || null; }
+@@ -183,7 +184,112 @@
+     return g;
+   }
+ 
+-  /* ---------------- 存取与 JSON ---------------- */
++    /* ---------------- A1：名单校验与 A4：统计工具 ---------------- */
++  function isValidStudentId(value){
++    return /^\d{8,12}$/.test(trim(value));
++  }
++  function normalizeMajor(value){
++    var v = trim(value);
++    return v ? v : "未填写";
++  }
++  function optionLabel(index){
++    var n = parseInt(index, 10);
++    if(isNaN(n) || n < 0) return "—";
++    return n < 26 ? String.fromCharCode(65 + n) : "#" + (n + 1);
++  }
++  function validateRosterRow(row, mapping, seen, line){
++    var errors = [];
++    var sid = mapping.学号 !== undefined ? trim(row[mapping.学号]) : "";
++    var name = mapping.姓名 !== undefined ? trim(row[mapping.姓名]) : "";
++    if(!sid && !name){
++      errors.push({line:line, field:"学号/姓名", type:"EMPTY_ROW", message:"第 " + line + " 行学号和姓名均为空，已跳过"});
++      return {student:null, errors:errors, skip:true};
++    }
++    if(mapping.学号 !== undefined){
++      if(!sid){
++        errors.push({line:line, field:"学号", type:"MISSING_ID", message:"第 " + line + " 行学号为空，已跳过"});
++        return {student:null, errors:errors, skip:true};
++      }
++      if(!isValidStudentId(sid)){
++        errors.push({line:line, field:"学号", type:"INVALID_ID", message:"第 " + line + " 行学号“" + sid + "”不是 8–12 位数字，已跳过"});
++        return {student:null, errors:errors, skip:true};
++      }
++      if(seen[sid]){
++        errors.push({line:line, field:"学号", type:"DUPLICATE_ID", message:"第 " + line + " 行学号“" + sid + "”重复，已跳过"});
++        return {student:null, errors:errors, skip:true};
++      }
++    }
++    var rawMajor = mapping.专业 !== undefined ? trim(row[mapping.专业]) : "";
++    if(mapping.专业 !== undefined && !rawMajor){
++      errors.push({line:line, field:"专业", type:"MISSING_MAJOR", message:"第 " + line + " 行专业为空，已填写“未填写”"});
++    }
++    var rawStatus = mapping.状态 !== undefined ? trim(row[mapping.状态]) : "";
++    var remark = mapping.备注 !== undefined ? trim(row[mapping.备注]) : "";
++    var no = mapping.序号 !== undefined ? trim(row[mapping.序号]) : "";
++    if(sid) seen[sid] = true;
++    return {
++      student:{
++        序号: no || "",
++        学号: sid || ("—" + line),
++        姓名: name || "（未填）",
++        专业: normalizeMajor(rawMajor),
++        状态: STATUS.indexOf(rawStatus) > -1 ? rawStatus : "正常",
++        备注: remark
++      },
++      errors:errors,
++      skip:false
++    };
++  }
++  function validateRosterRows(rows, mapping, existingIds){
++    var list = Array.isArray(rows) ? rows : [];
++    var seen = {};
++    (Array.isArray(existingIds) ? existingIds : []).forEach(function(id){
++      var key = trim(id);
++      if(key) seen[key] = true;
++    });
++    var validRows = [];
++    var errors = [];
++    var skipped = 0;
++    list.forEach(function(row, index){
++      var line = index + 1;
++      var result = validateRosterRow(row, mapping, seen, line);
++      result.errors.forEach(function(e){ errors.push(e); });
++      if(result.skip) skipped++;
++      else validRows.push(result.student);
++    });
++    return {
++      validRows: validRows,
++      errors: errors,
++      summary: {total:list.length, success:validRows.length, skipped:skipped}
++    };
++  }
++  function errorTypeLabel(type){
++    return {
++      INVALID_ID:"学号格式非法",
++      MISSING_ID:"学号为空",
++      DUPLICATE_ID:"学号重复",
++      EMPTY_ROW:"空行",
++      MISSING_MAJOR:"专业缺失（已规范化）"
++    }[type] || "其他问题";
++  }
++  function renderImportSummary(summary, errors){
++    var all = Array.isArray(errors) ? errors : [];
++    var counts = {};
++    all.forEach(function(e){ counts[e.type] = (counts[e.type] || 0) + 1; });
++    var details = Object.keys(counts).map(function(type){
++      return errorTypeLabel(type) + " " + counts[type] + " 项";
++    }).join(" · ");
++    var lines = all.slice(0, 8).map(function(e){
++      return '<li>' + esc(e.message || ("第 " + e.line + " 行：" + errorTypeLabel(e.type))) + '</li>';
++    }).join("");
++    return '<div class="cf-import-summary" role="status">' +
++      '<b>成功 ' + (summary ? summary.success : 0) + ' 行 / 跳过 ' + (summary ? summary.skipped : 0) + ' 行</b>' +
++      (details ? '<p class="cf-sub">问题统计：' + esc(details) + '</p>' : '<p class="cf-sub">未发现数据质量问题。</p>') +
++      (lines ? '<ul class="cf-error-list">' + lines + '</ul>' : '') +
++      '</div>';
++  }
++
++/* ---------------- 存取与 JSON ---------------- */
+   function loadLocal(){
+     try {
+       var raw = localStorage.getItem(STORE_KEY);
+@@ -550,6 +656,7 @@
+       }
+       else if(a === "liveSend") sendLive();
+       else if(a === "liveBack") openTeacherPanel(liveIdentity());
++      else if(a === "exportStats") exportStatsCsv(state.lastStats);
+       else if(a === "save") openUploadModal();
+       else if(a === "doUpload") performUpload();
+       else if(a === "localSave") saveToRepo();
+@@ -658,10 +765,16 @@
+       renderPreview(parsed);
+     });
+   }
+-  function renderPreview(parsed){
++    function renderPreview(parsed){
+     var box = byId("cfPreview");
+     if(!box) return;
+     var guess = guessMapping(parsed);
++    var validation = validateRosterRows(parsed.rows, guess, []);
++    var byLine = {};
++    validation.errors.forEach(function(e){
++      if(!byLine[e.line]) byLine[e.line] = [];
++      byLine[e.line].push(e);
++    });
+     var keys = ["序号", "学号", "姓名", "专业", "状态", "备注"];
+     var selects = parsed.header.map(function(h, i){
+       return '<select data-col="' + i + '" aria-label="第' + (i + 1) + '列映射">' +
+@@ -669,13 +782,35 @@
+         keys.map(function(k){ return '<option value="' + k + '"' + (guess[k] === i ? " selected" : "") + '>' + k + "</option>"; }).join("") +
+         "</select>";
+     }).join("");
+-    var head = "<tr>" + selects + "</tr><tr>" + parsed.header.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr>";
+-    var body = parsed.rows.slice(0, 8).map(function(row){
+-      return "<tr>" + row.map(function(c){ return "<td>" + esc(c) + "</td>"; }).join("") + "</tr>";
++    var head = "<tr><th>数据行</th>" + selects + "</tr><tr><th>行号</th>" + parsed.header.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr>";
++    var body = parsed.rows.slice(0, 8).map(function(row, rowIndex){
++      var line = rowIndex + 1;
++      var lineErrors = byLine[line] || [];
++      var hasBlockingError = lineErrors.some(function(e){ return e.type !== "MISSING_MAJOR"; });
++      var cells = row.map(function(c, colIndex){
++        var raw = trim(c);
++        var cls = "";
++        var title = "";
++        var display = esc(c);
++        var idError = lineErrors.some(function(e){ return e.field === "学号" && (e.type === "INVALID_ID" || e.type === "DUPLICATE_ID" || e.type === "MISSING_ID"); });
++        if(guess.学号 === colIndex && idError){
++          cls = ' class="cf-cell-invalid"';
++          title = ' title="' + esc(errorTypeLabel(lineErrors.filter(function(e){ return e.field === "学号"; })[0].type)) + '"';
++        }
++        if(guess.专业 === colIndex && !raw){
++          cls = ' class="cf-cell-default"';
++          title = ' title="专业为空，导入时自动填写未填写"';
++          display = "未填写";
++        }
++        return "<td" + cls + title + ">" + display + "</td>";
++      }).join("");
++      return '<tr' + (hasBlockingError ? ' class="cf-row-invalid"' : "") + '><td>' + line + "</td>" + cells + "</tr>";
+     }).join("");
+     box.innerHTML =
+-      '<div class="cf-preview-head">识别到 ' + parsed.rows.length + " 行 · 请在第一行下拉框确认列对应关系（下方预览前 8 行）</div>" +
++      '<div class="cf-preview-head">识别到 ' + parsed.rows.length + " 行 · 请在第一行下拉框确认列对应关系（下方预览前 8 行；行号从数据第 1 行开始）</div>" +
++      renderImportSummary(validation.summary, validation.errors) +
+       '<div class="cf-table-scroll"><table class="cf-table cf-preview-table"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>" +
++      '<p class="cf-sub">以上问题按自动列映射预估；点击“确认导入”时将按你最终选择的列映射重新校验。</p>' +
+       '<button type="button" class="cf-btn" id="cfConfirm">确认导入</button>';
+     box.hidden = false;
+     byId("cfConfirm").addEventListener("click", function(){ confirmImport(parsed); });
+@@ -695,57 +830,43 @@
+     if(checked) mode = checked.value;
+     if(mode === "append" && !hasRoster()) mode = "replace";
+ 
+-    var list = mode === "append" ? state.roster.学生.slice() : [];
+-    var seen = {};
+-    list.forEach(function(s){ if(s.学号) seen[String(s.学号)] = true; });
+-    var added = 0;
+-    parsed.rows.forEach(function(row){
+-      var sid = mapping.学号 !== undefined ? trim(row[mapping.学号]) : "";
+-      var name = mapping.姓名 !== undefined ? trim(row[mapping.姓名]) : "";
+-      if(!sid && !name) return;
+-      if(sid && seen[sid]) return;
+-      var rawStatus = mapping.状态 !== undefined ? trim(row[mapping.状态]) : "";
+-      var major = mapping.专业 !== undefined ? trim(row[mapping.专业]) : "";
+-      var remark = mapping.备注 !== undefined ? trim(row[mapping.备注]) : "";
+-      var no = mapping.序号 !== undefined ? trim(row[mapping.序号]) : "";
+-      list.push({
+-        序号: no || (list.length + 1),
+-        学号: sid || ("—" + (list.length + 1)),
+-        姓名: name || "（未填）",
+-        专业: major,
+-        状态: STATUS.indexOf(rawStatus) > -1 ? rawStatus : "正常",
+-        备注: remark
+-      });
+-      if(sid) seen[sid] = true;
+-      added++;
+-    });
+-    if(!added){ toast("没有可导入的有效行，请检查列映射", "warn"); return; }
+-    list.forEach(function(s, i){ s.序号 = i + 1; });
+-    state.roster.学生 = list;
++    var existing = mode === "append" ? state.roster.学生.slice() : [];
++    var existingIds = existing.map(function(s){ return String(s.学号 || ""); });
++    var validation = validateRosterRows(parsed.rows, mapping, existingIds);
++    if(!validation.validRows.length){
++      showImportSuccess(validation.summary, null, validation.errors);
++      return;
++    }
++    validation.validRows.forEach(function(s, i){ s.序号 = i + 1; });
++    state.roster.学生 = validation.validRows;
+     state.roster.更新时间 = new Date().toLocaleString("zh-CN");
+     saveLocal();
+     var json = rosterJson();
+     downloadJson(json);
+-    showImportSuccess(added, json);
++    showImportSuccess(validation.summary, json, validation.errors);
+   }
+-  function showImportSuccess(added, json){
++  function showImportSuccess(summary, json, errors){
+     var m = state.modal;
+-    m.querySelector(".cf-modal-title").textContent = "导入完成";
++    var ok = summary && summary.success > 0;
++    m.querySelector(".cf-modal-title").textContent = ok ? "导入完成" : "未导入有效数据";
+     m.querySelector(".cf-modal-body").innerHTML =
+-      '<div class="cf-ok"><b>✓ 已导入 ' + added + " 条记录</b>" +
+-      "<p>已生成 <code>选课名单.json</code>，包含序号、学号、姓名、专业（另含状态、备注），并自动下载了一份。</p>" +
+-      '<p class="cf-sub">点击下方「上传到线上仓库」，用有写权限的 GitHub 令牌即可把 <code>选课名单.json</code> 直接提交到线上仓库；也可写入本地目录或下载后手动提交。</p></div>' +
+-      '<pre class="cf-json-preview">' + esc(json.slice(0, 1200)) + (json.length > 1200 ? "\n…" : "") + "</pre>";
+-    m.querySelector(".cf-modal-foot").innerHTML =
++      '<div class="cf-ok"><b>' + (ok ? "✓ 名单校验完成" : "请检查名单数据") + '</b>' +
++      renderImportSummary(summary, errors) +
++      (ok ? "<p>已生成 <code>选课名单.json</code>，包含序号、学号、姓名、专业（另含状态、备注），并自动下载了一份。</p>" : "<p>没有可导入的有效行，原有名单未被修改。</p>") +
++      (ok ? '<p class="cf-sub">点击下方「上传到线上仓库」，用有写权限的 GitHub 令牌即可把 <code>选课名单.json</code> 提交到线上仓库；也可写入本地目录或下载后手动提交。</p>' : "") + "</div>" +
++      (ok && json ? '<pre class="cf-json-preview">' + esc(json.slice(0, 1200)) + (json.length > 1200 ? "\n…" : "") + "</pre>" : "");
++    m.querySelector(".cf-modal-foot").innerHTML = ok ?
+       '<button type="button" class="cf-btn" data-cf-modal="save">上传到线上仓库</button>' +
+       '<button type="button" class="cf-btn ghost" data-cf-modal="localSave">写入本地目录</button>' +
+       '<button type="button" class="cf-btn ghost" data-cf-modal="download">重新下载 JSON</button>' +
+       '<button type="button" class="cf-btn ghost" data-cf-modal="roster">查看全班名单</button>' +
++      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>' :
++      '<button type="button" class="cf-btn ghost" data-cf-modal="import">重新导入</button>' +
+       '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+     wireFoot();
+   }
+ 
+-  /* ---------------- 全班名单与考勤状态 ---------------- */
++/* ---------------- 全班名单与考勤状态 ---------------- */
+   function statsHtml(){
+     var c = {全部:state.roster.学生.length};
+     STATUS.forEach(function(s){ c[s] = 0; });
+@@ -985,22 +1106,136 @@
+       if(t.matches && t.matches("[data-stats]")) showStats(t.getAttribute("data-stats"));
+     });
+   }
++    function fetchQuestionMeta(questionId){
++    var id = parseInt(questionId, 10);
++    var fallback = {id:id, stem:"", options:[], answer_index:-1};
++    if(!cloud()) return Promise.resolve(fallback);
++    return cloud().fetchQuestions(0, true).then(function(rows){
++      for(var i = 0; i < rows.length; i++){
++        if(parseInt(rows[i].id, 10) === id){
++          return {
++            id:id,
++            stem:rows[i].stem || "",
++            options:parseOptions(rows[i].options),
++            answer_index:parseInt(rows[i].answer_index, 10)
++          };
++        }
++      }
++      return fallback;
++    });
++  }
++  function calculateQuestionStats(rows, question){
++    var list = Array.isArray(rows) ? rows : [];
++    var q = question || {};
++    var options = Array.isArray(q.options) && q.options.length ? q.options.slice() : ["A", "B", "C", "D"];
++    var counts = options.map(function(){ return 0; });
++    var validCount = 0;
++    var invalidCount = 0;
++    list.forEach(function(r){
++      var choice = parseInt(r && r.choice, 10);
++      if(!isNaN(choice) && choice >= 0 && choice < counts.length){
++        counts[choice]++;
++        validCount++;
++      }else{
++        invalidCount++;
++      }
++    });
++    var percentages = counts.map(function(n){
++      return validCount ? Math.round(n * 1000 / validCount) / 10 : 0;
++    });
++    var answerIndex = parseInt(q.answer_index, 10);
++    if(isNaN(answerIndex) || answerIndex < 0 || answerIndex >= counts.length) answerIndex = -1;
++    var correctRate = validCount > 0 && answerIndex >= 0
++      ? Math.round(counts[answerIndex] * 1000 / validCount) / 10
++      : null;
++    return {
++      questionId: parseInt(q.id, 10),
++      stem: q.stem || "",
++      options: options,
++      counts: counts,
++      percentages: percentages,
++      validCount: validCount,
++      invalidCount: invalidCount,
++      answerIndex: answerIndex,
++      correctRate: correctRate,
++      answers: list
++    };
++  }
++  function csvCell(value){
++    var text = String(value == null ? "" : value);
++    if(/^[=+\-@]/.test(text)) text = "'" + text;
++    return '"' + text.replace(/"/g, '""') + '"';
++  }
++  function buildStatsCsv(stats){
++    if(!stats) return "";
++    var lines = [];
++    function push(cells){ lines.push(cells.map(csvCell).join(",")); }
++    push(["题号", "题干", "选项", "人数", "占比(%)", "是否正确"]);
++    stats.options.forEach(function(opt, i){
++      push([
++        stats.questionId == null ? "" : stats.questionId,
++        stats.stem,
++        optionLabel(i) + ". " + opt,
++        stats.counts[i],
++        stats.percentages[i],
++        stats.answerIndex === i ? "是" : "否"
++      ]);
++    });
++    push(["有效作答", stats.validCount]);
++    push(["无效作答", stats.invalidCount]);
++    push(["正确答案", stats.answerIndex >= 0 ? optionLabel(stats.answerIndex) : "未设置"]);
++    push(["正确率(%)", stats.correctRate == null ? "—" : stats.correctRate]);
++    return "\uFEFF" + lines.join("\r\n");
++  }
++  function exportStatsCsv(stats){
++    if(!stats){ toast("请先查看一道题的答题统计", "warn"); return false; }
++    try{
++      var text = buildStatsCsv(stats);
++      var blob = new Blob([text], {type:"text/csv;charset=utf-8"});
++      var url = URL.createObjectURL(blob);
++      var a = document.createElement("a");
++      a.href = url;
++      a.download = "答题统计-题" + (stats.questionId || 0) + ".csv";
++      document.body.appendChild(a);
++      a.click();
++      document.body.removeChild(a);
++      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
++      toast("已导出答题统计 CSV");
++      return true;
++    }catch(e){
++      toast("CSV 导出失败：" + e.message, "warn");
++      return false;
++    }
++  }
+   function showStats(qid){
+-    cloud().fetchAnswers(qid).then(function(rows){
+-      var counts = [0, 0, 0, 0];
+-      rows.forEach(function(r){ if(r.choice >= 0 && r.choice < 4) counts[r.choice]++; });
+-      var total = rows.length;
+-      var body = '<p class="cf-sub">题目 #' + esc(qid) + " · 共 " + total + " 份作答</p><div class=\"cf-stats\">" +
+-        ["A", "B", "C", "D"].map(function(k, i){
+-          return '<span class="cf-stat">' + k + " <b>" + counts[i] + "</b> 人" + (total ? "（" + Math.round(counts[i] * 100 / total) + "%）" : "") + "</span>";
+-        }).join("") + "</div>" +
+-        '<div class="cf-live-list">' + rows.slice(-20).map(function(r){
+-          return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(r.display_name) + "</span><span class=\"cf-dm-text\">" + "ABCD"[r.choice] + "</span></div>";
+-        }).join("") + "</div>";
+-      openModal("答题统计", body, '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>');
+-    }).catch(function(err){ toast(err.message, "warn"); });
++    if(!cloud()){ toast("云端互动模块未加载", "warn"); return; }
++    Promise.all([
++      cloud().fetchAnswers(qid),
++      fetchQuestionMeta(qid).catch(function(){ return {id:parseInt(qid, 10), stem:"", options:[], answer_index:-1}; })
++    ]).then(function(result){
++      var stats = calculateQuestionStats(result[0], result[1]);
++      state.lastStats = stats;
++      var optionsHtml = stats.options.map(function(opt, i){
++        return '<li><b>' + esc(optionLabel(i)) + '. ' + esc(opt) + '</b>：' + stats.counts[i] + ' 人（' + stats.percentages[i] + '%）' +
++          (stats.answerIndex === i ? ' <span class="cf-badge teacher">正确答案</span>' : '') + '</li>';
++      }).join("");
++      var answerHtml = stats.validCount
++        ? stats.answers.slice(-20).map(function(r){
++            var choice = parseInt(r && r.choice, 10);
++            return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(r && r.display_name) + '</span><span class="cf-dm-text">' + esc(optionLabel(choice)) + '</span></div>';
++          }).join("")
++        : '<div class="cf-empty">暂无作答数据</div>';
++      var rateText = stats.correctRate == null ? "—" : stats.correctRate + "%";
++      var body = '<p class="cf-sub">题目 #' + esc(qid) + (stats.stem ? " · " + esc(stats.stem) : "") + ' · 有效作答 ' + stats.validCount + ' 份 · 无效答卷 ' + stats.invalidCount + ' 份</p>' +
++        '<div class="cf-import-summary"><b>正确率：' + rateText + '</b><p class="cf-sub">正确答案：' + esc(stats.answerIndex >= 0 ? optionLabel(stats.answerIndex) : "未设置") + '</p></div>' +
++        '<ul class="cf-error-list">' + optionsHtml + '</ul>' +
++        '<h4 class="cf-h4">最近作答</h4><div class="cf-live-list">' + answerHtml + '</div>';
++      var foot = '<button type="button" class="cf-btn" data-cf-modal="exportStats">导出 CSV</button>' +
++        '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>';
++      openModal("答题统计", body, foot);
++    }).catch(function(err){ toast(err.message || "统计加载失败", "warn"); });
+   }
+-  function openStudentPanel(id){
++function openStudentPanel(id){
+     var body =
+       '<div class="cf-live-head"><span class="cf-badge">学生端</span> 课堂 ' + esc(id.room || cloud().config.defaultRoom) + ' · ' + esc(id.nickname) +
+       ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
+@@ -1138,6 +1373,10 @@
+     parseText: parseRosterText,
+     guessMapping: guessMapping,
+     rosterJson: rosterJson,
+-    getRoster: function(){ return state.roster; }
++    getRoster: function(){ return state.roster; },
++    validateRosterRows: validateRosterRows,
++    normalizeMajor: normalizeMajor,
++    calculateQuestionStats: calculateQuestionStats,
++    buildStatsCsv: buildStatsCsv
+   };
+ })();
+
+--- a/classflow-cloud.js
++++ b/classflow-cloud.js
+@@ -132,11 +132,16 @@
+       return c.database.from("cf_questions").insert(payload).select("id, stem, options, published, created_at");
+     }).then(unwrap);
+   }
+-  function fetchQuestions(sinceId){
++  function fetchQuestions(sinceId, includeAnswer){
+     var n = parseInt(sinceId, 10) || 0;
++    if(includeAnswer === true && (!state.identity || state.identity.role !== "teacher")){
++      return Promise.reject(new Error("仅教师可读取题目答案"));
++    }
++    var fields = "id, room, stem, options, published, created_at";
++    if(includeAnswer === true) fields += ", answer_index";
+     return ensureClient().then(function(c){
+       return c.database.from("cf_questions")
+-        .select("id, room, stem, options, published, created_at")
++        .select(fields)
+         .eq("room", roomOf())
+         .eq("published", true)
+         .gt("id", n)
+
+--- a/style.css
++++ b/style.css
+@@ -518,3 +518,17 @@
+ .cf-q-opt:hover{border-color:var(--teal);background:#f2faf8}
+ .cf-q-opt.picked{border-color:var(--teal);background:#e7f4f0;font-weight:700}
+ @media print{.cf-dock,.cf-modal,.cf-danmaku,.cf-toast{display:none !important}}
++
++/* ClassFlow A1/A4 增强：校验高亮与统计汇总 */
++.cf-import-summary{margin:10px 0;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#0f172a;font-size:14px;line-height:1.5}
++.cf-import-summary b{color:#0f766e}
++.cf-error-list{margin:6px 0 0 18px;padding:0;color:#b91c1c;font-size:13px}
++.cf-preview-table tr.cf-row-invalid td{background:#fff1f0}
++.cf-cell-invalid{color:#b91c1c;font-weight:700;text-decoration:underline wavy #ef4444}
++.cf-cell-default{color:#92400e;background:#fffbeb}
++.cf-stats-table{width:100%;border-collapse:collapse;margin:8px 0}
++.cf-stats-table th,.cf-stats-table td{border:1px solid #e2e8f0;padding:6px 8px;text-align:left}
++@media (max-width:420px){
++  .cf-import-summary{padding:8px;font-size:13px}
++  .cf-modal-foot .cf-btn{min-height:40px}
++}
