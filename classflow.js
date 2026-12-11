@@ -12,7 +12,7 @@
   var REPO_FILE = "选课名单.json";
   var XLSX_LIB = "../vendor/xlsx.full.min.js";
   var DB_NAME = "isad-classflow";
-  var GH_API = "https://api.github.com/repos/DSDH-Python/ISAD";
+  var GH_API = "https://api.github.com/repos/qulirui/isad-classflow-2503408047";
   var GH_BRANCH = "main";
   var GH_TOKEN_KEY = "isad_classflow_github_token_v1";
   var STATUS = ["正常", "请假", "缺勤", "迟到", "早退", "其他"];
