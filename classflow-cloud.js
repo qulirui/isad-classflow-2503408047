@@ -132,11 +132,16 @@
       return c.database.from("cf_questions").insert(payload).select("id, stem, options, published, created_at");
     }).then(unwrap);
   }
-  function fetchQuestions(sinceId){
+  function fetchQuestions(sinceId, includeAnswer){
     var n = parseInt(sinceId, 10) || 0;
+    if(includeAnswer === true && (!state.identity || state.identity.role !== "teacher")){
+      return Promise.reject(new Error("仅教师可读取题目答案"));
+    }
+    var fields = "id, room, stem, options, published, created_at";
+    if(includeAnswer === true) fields += ", answer_index";
     return ensureClient().then(function(c){
       return c.database.from("cf_questions")
-        .select("id, room, stem, options, published, created_at")
+        .select(fields)
         .eq("room", roomOf())
         .eq("published", true)
         .gt("id", n)

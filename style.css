@@ -518,3 +518,17 @@ body.cf-lock{overflow:hidden}
 .cf-q-opt:hover{border-color:var(--teal);background:#f2faf8}
 .cf-q-opt.picked{border-color:var(--teal);background:#e7f4f0;font-weight:700}
 @media print{.cf-dock,.cf-modal,.cf-danmaku,.cf-toast{display:none !important}}
+
+/* ClassFlow A1/A4 增强：校验高亮与统计汇总 */
+.cf-import-summary{margin:10px 0;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#0f172a;font-size:14px;line-height:1.5}
+.cf-import-summary b{color:#0f766e}
+.cf-error-list{margin:6px 0 0 18px;padding:0;color:#b91c1c;font-size:13px}
+.cf-preview-table tr.cf-row-invalid td{background:#fff1f0}
+.cf-cell-invalid{color:#b91c1c;font-weight:700;text-decoration:underline wavy #ef4444}
+.cf-cell-default{color:#92400e;background:#fffbeb}
+.cf-stats-table{width:100%;border-collapse:collapse;margin:8px 0}
+.cf-stats-table th,.cf-stats-table td{border:1px solid #e2e8f0;padding:6px 8px;text-align:left}
+@media (max-width:420px){
+  .cf-import-summary{padding:8px;font-size:13px}
+  .cf-modal-foot .cf-btn{min-height:40px}
+}
