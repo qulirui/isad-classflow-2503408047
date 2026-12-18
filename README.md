@@ -2,7 +2,7 @@
 
 苏州大学《信息系统分析与设计》（ISAD）课程配套资源，面向信息资源管理专业本科生。教材以信息系统分析与设计方法为主线，结合智能体与低代码开发实践，提供章节内容、互动练习、附录与案例资源。
 
-> 在线站点：<https://qulirui.github.io/isad-classflow-2503408047/>
+> 在线站点：<https://qulirui.github.io/isad-classflow-2503408047/html教材/>
 
 ## 内容
 
