@@ -657,6 +657,7 @@
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "exportStats") exportStatsCsv(state.lastStats);
+      else if(a === "demoStats") showDemoStats();
       else if(a === "save") openUploadModal();
       else if(a === "doUpload") performUpload();
       else if(a === "localSave") saveToRepo();
@@ -1089,6 +1090,8 @@
       '<label class="cf-field"><span>选项（每行一个，A/B/C/D）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
       '<label class="cf-field"><span>正确答案</span><select id="cfQAnswer"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label>' +
       '<button type="button" class="cf-btn" data-cf-modal="livePublish">发布题目</button>' +
+      '<div class="cf-demo-box"><p class="cf-sub">云端不可用时，用内置虚拟数据演示统计与导出（全部离线，不连接云端、不写入生产数据）。</p>' +
+      '<button type="button" class="cf-btn" data-cf-modal="demoStats">本地演示数据（离线）</button></div>' +
       '<h4 class="cf-h4">弹幕管理</h4><div id="cfLiveDmList" class="cf-live-list"><div class="cf-empty">加载中…</div></div>' +
       '<h4 class="cf-h4">已发布题目</h4><div id="cfLiveQuestionList" class="cf-live-list"><div class="cf-empty">加载中…</div></div>';
     var foot = '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
@@ -1207,6 +1210,31 @@
       return false;
     }
   }
+  function renderStatsPanel(stats, subtitle){
+    state.lastStats = stats;
+    var optionsHtml = stats.options.map(function(opt, i){
+      return '<li><b>' + esc(optionLabel(i)) + '. ' + esc(opt) + '</b>：' + stats.counts[i] + ' 人（' + stats.percentages[i] + '%）' +
+        (stats.answerIndex === i ? ' <span class="cf-badge teacher">正确答案</span>' : '') + '</li>';
+    }).join("");
+    var answerHtml = stats.validCount
+      ? stats.answers.slice(-20).map(function(r){
+          var choice = parseInt(r && r.choice, 10);
+          return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(r && r.display_name) + '</span><span class="cf-dm-text">' + esc(optionLabel(choice)) + '</span></div>';
+        }).join("")
+      : '<div class="cf-empty">暂无作答数据</div>';
+    var rateText = stats.correctRate == null ? "—" : stats.correctRate + "%";
+    var head = '<p class="cf-sub">' + esc(subtitle) + ' · 有效作答 ' + stats.validCount + ' 份 · 无效答卷 ' + stats.invalidCount + ' 份</p>';
+    if(subtitle.indexOf("本地演示") > -1){
+      head = '<div class="cf-notice">本地演示数据 · 未连接云端 · 未写入任何生产数据</div>' + head;
+    }
+    var body = head +
+      '<div class="cf-import-summary"><b>正确率：' + rateText + '</b><p class="cf-sub">正确答案：' + esc(stats.answerIndex >= 0 ? optionLabel(stats.answerIndex) : "未设置") + '</p></div>' +
+      '<ul class="cf-error-list">' + optionsHtml + '</ul>' +
+      '<h4 class="cf-h4">最近作答</h4><div class="cf-live-list">' + answerHtml + '</div>';
+    var foot = '<button type="button" class="cf-btn" data-cf-modal="exportStats">导出 CSV</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>';
+    openModal("答题统计", body, foot);
+  }
   function showStats(qid){
     if(!cloud()){ toast("云端互动模块未加载", "warn"); return; }
     Promise.all([
@@ -1214,26 +1242,26 @@
       fetchQuestionMeta(qid).catch(function(){ return {id:parseInt(qid, 10), stem:"", options:[], answer_index:-1}; })
     ]).then(function(result){
       var stats = calculateQuestionStats(result[0], result[1]);
-      state.lastStats = stats;
-      var optionsHtml = stats.options.map(function(opt, i){
-        return '<li><b>' + esc(optionLabel(i)) + '. ' + esc(opt) + '</b>：' + stats.counts[i] + ' 人（' + stats.percentages[i] + '%）' +
-          (stats.answerIndex === i ? ' <span class="cf-badge teacher">正确答案</span>' : '') + '</li>';
-      }).join("");
-      var answerHtml = stats.validCount
-        ? stats.answers.slice(-20).map(function(r){
-            var choice = parseInt(r && r.choice, 10);
-            return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(r && r.display_name) + '</span><span class="cf-dm-text">' + esc(optionLabel(choice)) + '</span></div>';
-          }).join("")
-        : '<div class="cf-empty">暂无作答数据</div>';
-      var rateText = stats.correctRate == null ? "—" : stats.correctRate + "%";
-      var body = '<p class="cf-sub">题目 #' + esc(qid) + (stats.stem ? " · " + esc(stats.stem) : "") + ' · 有效作答 ' + stats.validCount + ' 份 · 无效答卷 ' + stats.invalidCount + ' 份</p>' +
-        '<div class="cf-import-summary"><b>正确率：' + rateText + '</b><p class="cf-sub">正确答案：' + esc(stats.answerIndex >= 0 ? optionLabel(stats.answerIndex) : "未设置") + '</p></div>' +
-        '<ul class="cf-error-list">' + optionsHtml + '</ul>' +
-        '<h4 class="cf-h4">最近作答</h4><div class="cf-live-list">' + answerHtml + '</div>';
-      var foot = '<button type="button" class="cf-btn" data-cf-modal="exportStats">导出 CSV</button>' +
-        '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>';
-      openModal("答题统计", body, foot);
+      renderStatsPanel(stats, "题目 #" + qid + (stats.stem ? " · " + stats.stem : ""));
     }).catch(function(err){ toast(err.message || "统计加载失败", "warn"); });
+  }
+  /* 内置离线演示数据：与 05-实施成果/data/示例答卷.json 一致，全部为虚拟数据 */
+  var DEMO_QUESTION = {
+    id: 101,
+    stem: "信息系统的核心功能是什么？",
+    options: ["数据采集", "数据处理", "随机删除", "用户管理"],
+    answer_index: 1
+  };
+  var DEMO_ANSWERS = [
+    {choice:1, display_name:"虚拟学生甲"},
+    {choice:1, display_name:"虚拟学生乙"},
+    {choice:0, display_name:"虚拟学生丙"},
+    {choice:99, display_name:"异常答卷"}
+  ];
+  function showDemoStats(){
+    var stats = calculateQuestionStats(DEMO_ANSWERS, DEMO_QUESTION);
+    renderStatsPanel(stats, "题目 #101 · " + DEMO_QUESTION.stem + "（本地演示数据）");
+    toast("已载入本地演示数据（离线）");
   }
 function openStudentPanel(id){
     var body =
@@ -1377,6 +1405,8 @@ function openStudentPanel(id){
     validateRosterRows: validateRosterRows,
     normalizeMajor: normalizeMajor,
     calculateQuestionStats: calculateQuestionStats,
-    buildStatsCsv: buildStatsCsv
+    buildStatsCsv: buildStatsCsv,
+    showDemoStats: showDemoStats,
+    getDemoData: function(){ return {question:DEMO_QUESTION, answers:DEMO_ANSWERS}; }
   };
 })();
