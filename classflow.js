@@ -657,7 +657,9 @@
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "exportStats") exportStatsCsv(state.lastStats);
-      else if(a === "demoStats") showDemoStats();
+      else if(a === "demoStats") showDemoStats(0);
+      else if(a === "demoNext") showDemoStats((state.demoIndex || 0) + 1);
+      else if(a === "demoPrev") showDemoStats((state.demoIndex || 0) - 1);
       else if(a === "save") openUploadModal();
       else if(a === "doUpload") performUpload();
       else if(a === "localSave") saveToRepo();
@@ -1210,7 +1212,7 @@
       return false;
     }
   }
-  function renderStatsPanel(stats, subtitle){
+  function renderStatsPanel(stats, subtitle, extraHtml){
     state.lastStats = stats;
     var optionsHtml = stats.options.map(function(opt, i){
       return '<li><b>' + esc(optionLabel(i)) + '. ' + esc(opt) + '</b>：' + stats.counts[i] + ' 人（' + stats.percentages[i] + '%）' +
@@ -1227,7 +1229,7 @@
     if(subtitle.indexOf("本地演示") > -1){
       head = '<div class="cf-notice">本地演示数据 · 未连接云端 · 未写入任何生产数据</div>' + head;
     }
-    var body = head +
+    var body = head + (extraHtml || "") +
       '<div class="cf-import-summary"><b>正确率：' + rateText + '</b><p class="cf-sub">正确答案：' + esc(stats.answerIndex >= 0 ? optionLabel(stats.answerIndex) : "未设置") + '</p></div>' +
       '<ul class="cf-error-list">' + optionsHtml + '</ul>' +
       '<h4 class="cf-h4">最近作答</h4><div class="cf-live-list">' + answerHtml + '</div>';
@@ -1245,23 +1247,23 @@
       renderStatsPanel(stats, "题目 #" + qid + (stats.stem ? " · " + stats.stem : ""));
     }).catch(function(err){ toast(err.message || "统计加载失败", "warn"); });
   }
-  /* 内置离线演示数据：与 05-实施成果/data/示例答卷.json 一致，全部为虚拟数据 */
-  var DEMO_QUESTION = {
-    id: 101,
-    stem: "信息系统的核心功能是什么？",
-    options: ["数据采集", "数据处理", "随机删除", "用户管理"],
-    answer_index: 1
-  };
-  var DEMO_ANSWERS = [
-    {choice:1, display_name:"虚拟学生甲"},
-    {choice:1, display_name:"虚拟学生乙"},
-    {choice:0, display_name:"虚拟学生丙"},
-    {choice:99, display_name:"异常答卷"}
+  /* 内置离线演示数据：3 题 × 40 份虚拟答卷，与测验数据-3题40人.json 一致 */
+  var DEMO_QUIZ = [
+    {q:{"id": 101, "stem": "在信息系统开发中，需求分析阶段最主要的产出是？", "options": ["可行性研究报告", "需求规格说明书", "系统测试报告", "用户操作手册"], "answer_index": 1}, answers:[{"choice": 1, "display_name": "虚拟学生01"}, {"choice": 1, "display_name": "虚拟学生02"}, {"choice": 1, "display_name": "虚拟学生03"}, {"choice": 1, "display_name": "虚拟学生04"}, {"choice": 1, "display_name": "虚拟学生05"}, {"choice": 1, "display_name": "虚拟学生06"}, {"choice": 1, "display_name": "虚拟学生07"}, {"choice": 1, "display_name": "虚拟学生08"}, {"choice": 1, "display_name": "虚拟学生09"}, {"choice": 1, "display_name": "虚拟学生10"}, {"choice": 1, "display_name": "虚拟学生11"}, {"choice": 1, "display_name": "虚拟学生12"}, {"choice": 1, "display_name": "虚拟学生13"}, {"choice": 1, "display_name": "虚拟学生14"}, {"choice": 1, "display_name": "虚拟学生15"}, {"choice": 1, "display_name": "虚拟学生16"}, {"choice": 1, "display_name": "虚拟学生17"}, {"choice": 1, "display_name": "虚拟学生18"}, {"choice": 1, "display_name": "虚拟学生19"}, {"choice": 1, "display_name": "虚拟学生20"}, {"choice": 1, "display_name": "虚拟学生21"}, {"choice": 1, "display_name": "虚拟学生22"}, {"choice": 1, "display_name": "虚拟学生23"}, {"choice": 1, "display_name": "虚拟学生24"}, {"choice": 1, "display_name": "虚拟学生25"}, {"choice": 1, "display_name": "虚拟学生26"}, {"choice": 1, "display_name": "虚拟学生27"}, {"choice": 1, "display_name": "虚拟学生28"}, {"choice": 1, "display_name": "虚拟学生29"}, {"choice": 1, "display_name": "虚拟学生30"}, {"choice": 0, "display_name": "虚拟学生31"}, {"choice": 0, "display_name": "虚拟学生32"}, {"choice": 0, "display_name": "虚拟学生33"}, {"choice": 0, "display_name": "虚拟学生34"}, {"choice": 2, "display_name": "虚拟学生35"}, {"choice": 2, "display_name": "虚拟学生36"}, {"choice": 2, "display_name": "虚拟学生37"}, {"choice": 3, "display_name": "虚拟学生38"}, {"choice": 3, "display_name": "虚拟学生39"}, {"choice": 3, "display_name": "虚拟学生40"}]},
+    {q:{"id": 102, "stem": "以下哪项属于信息系统安全三要素（CIA）之一？", "options": ["娱乐性", "完整性", "美观性", "经济性"], "answer_index": 1}, answers:[{"choice": 1, "display_name": "虚拟学生01"}, {"choice": 1, "display_name": "虚拟学生02"}, {"choice": 1, "display_name": "虚拟学生03"}, {"choice": 1, "display_name": "虚拟学生04"}, {"choice": 1, "display_name": "虚拟学生05"}, {"choice": 1, "display_name": "虚拟学生06"}, {"choice": 1, "display_name": "虚拟学生07"}, {"choice": 1, "display_name": "虚拟学生08"}, {"choice": 1, "display_name": "虚拟学生09"}, {"choice": 1, "display_name": "虚拟学生10"}, {"choice": 1, "display_name": "虚拟学生11"}, {"choice": 1, "display_name": "虚拟学生12"}, {"choice": 1, "display_name": "虚拟学生13"}, {"choice": 1, "display_name": "虚拟学生14"}, {"choice": 1, "display_name": "虚拟学生15"}, {"choice": 1, "display_name": "虚拟学生16"}, {"choice": 1, "display_name": "虚拟学生17"}, {"choice": 1, "display_name": "虚拟学生18"}, {"choice": 1, "display_name": "虚拟学生19"}, {"choice": 1, "display_name": "虚拟学生20"}, {"choice": 1, "display_name": "虚拟学生21"}, {"choice": 1, "display_name": "虚拟学生22"}, {"choice": 1, "display_name": "虚拟学生23"}, {"choice": 1, "display_name": "虚拟学生24"}, {"choice": 0, "display_name": "虚拟学生25"}, {"choice": 0, "display_name": "虚拟学生26"}, {"choice": 0, "display_name": "虚拟学生27"}, {"choice": 0, "display_name": "虚拟学生28"}, {"choice": 0, "display_name": "虚拟学生29"}, {"choice": 0, "display_name": "虚拟学生30"}, {"choice": 0, "display_name": "虚拟学生31"}, {"choice": 0, "display_name": "虚拟学生32"}, {"choice": 2, "display_name": "虚拟学生33"}, {"choice": 2, "display_name": "虚拟学生34"}, {"choice": 2, "display_name": "虚拟学生35"}, {"choice": 2, "display_name": "虚拟学生36"}, {"choice": 3, "display_name": "虚拟学生37"}, {"choice": 3, "display_name": "虚拟学生38"}, {"choice": 99, "display_name": "虚拟学生39"}, {"choice": 99, "display_name": "虚拟学生40"}]},
+    {q:{"id": 103, "stem": "在 UML 用例图中，参与者（Actor）与用例之间的基本关系是？", "options": ["包含关系", "关联关系", "泛化关系", "扩展关系"], "answer_index": 1}, answers:[{"choice": 1, "display_name": "虚拟学生01"}, {"choice": 1, "display_name": "虚拟学生02"}, {"choice": 1, "display_name": "虚拟学生03"}, {"choice": 1, "display_name": "虚拟学生04"}, {"choice": 1, "display_name": "虚拟学生05"}, {"choice": 1, "display_name": "虚拟学生06"}, {"choice": 1, "display_name": "虚拟学生07"}, {"choice": 1, "display_name": "虚拟学生08"}, {"choice": 1, "display_name": "虚拟学生09"}, {"choice": 1, "display_name": "虚拟学生10"}, {"choice": 1, "display_name": "虚拟学生11"}, {"choice": 1, "display_name": "虚拟学生12"}, {"choice": 1, "display_name": "虚拟学生13"}, {"choice": 1, "display_name": "虚拟学生14"}, {"choice": 1, "display_name": "虚拟学生15"}, {"choice": 1, "display_name": "虚拟学生16"}, {"choice": 1, "display_name": "虚拟学生17"}, {"choice": 1, "display_name": "虚拟学生18"}, {"choice": 1, "display_name": "虚拟学生19"}, {"choice": 1, "display_name": "虚拟学生20"}, {"choice": 1, "display_name": "虚拟学生21"}, {"choice": 1, "display_name": "虚拟学生22"}, {"choice": 1, "display_name": "虚拟学生23"}, {"choice": 1, "display_name": "虚拟学生24"}, {"choice": 1, "display_name": "虚拟学生25"}, {"choice": 1, "display_name": "虚拟学生26"}, {"choice": 1, "display_name": "虚拟学生27"}, {"choice": 1, "display_name": "虚拟学生28"}, {"choice": 1, "display_name": "虚拟学生29"}, {"choice": 1, "display_name": "虚拟学生30"}, {"choice": 1, "display_name": "虚拟学生31"}, {"choice": 1, "display_name": "虚拟学生32"}, {"choice": 1, "display_name": "虚拟学生33"}, {"choice": 1, "display_name": "虚拟学生34"}, {"choice": 0, "display_name": "虚拟学生35"}, {"choice": 0, "display_name": "虚拟学生36"}, {"choice": 0, "display_name": "虚拟学生37"}, {"choice": 2, "display_name": "虚拟学生38"}, {"choice": 2, "display_name": "虚拟学生39"}, {"choice": 3, "display_name": "虚拟学生40"}]}
   ];
-  function showDemoStats(){
-    var stats = calculateQuestionStats(DEMO_ANSWERS, DEMO_QUESTION);
-    renderStatsPanel(stats, "题目 #101 · " + DEMO_QUESTION.stem + "（本地演示数据）");
-    toast("已载入本地演示数据（离线）");
+  function showDemoStats(idx){
+    var list = DEMO_QUIZ;
+    var i = Math.max(0, Math.min(list.length - 1, parseInt(idx, 10) || 0));
+    state.demoIndex = i;
+    var item = list[i];
+    var stats = calculateQuestionStats(item.answers, item.q);
+    var nav = '<div class="cf-demo-nav">' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="demoPrev"' + (i === 0 ? " disabled" : "") + '>上一题</button>' +
+      '<span class="cf-sub">第 ' + (i + 1) + ' / ' + list.length + ' 题</span>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="demoNext"' + (i === list.length - 1 ? " disabled" : "") + '>下一题</button></div>';
+    renderStatsPanel(stats, "题目 #" + item.q.id + " · " + item.q.stem + "（本地演示数据）", nav);
   }
 function openStudentPanel(id){
     var body =
@@ -1407,6 +1409,7 @@ function openStudentPanel(id){
     calculateQuestionStats: calculateQuestionStats,
     buildStatsCsv: buildStatsCsv,
     showDemoStats: showDemoStats,
-    getDemoData: function(){ return {question:DEMO_QUESTION, answers:DEMO_ANSWERS}; }
+    getDemoQuiz: function(){ return DEMO_QUIZ; },
+    getDemoData: function(){ var it = DEMO_QUIZ[0]; return {question:it.q, answers:it.answers}; }
   };
 })();

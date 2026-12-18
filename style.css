@@ -538,3 +538,6 @@ body.cf-lock{overflow:hidden}
 .cf-demo-box{margin:12px 0;padding:12px 14px;border:1px dashed #2f8f9d;border-radius:10px;background:rgba(47,143,157,.06);}
 .cf-demo-box .cf-btn{margin-top:4px;}
 .cf-notice{display:inline-block;margin:0 0 8px;padding:4px 10px;border-radius:999px;background:#fff4e5;color:#a15c00;font-size:12px;font-weight:600;}
+
+.cf-demo-nav{display:flex;align-items:center;justify-content:center;gap:10px;margin:8px 0;}
+.cf-demo-nav button[disabled]{opacity:.4;cursor:not-allowed;}
