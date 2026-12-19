@@ -1,48 +1,48 @@
 /* ===========================================================
-   ClassFlow Cloud · 师生双向互动数据层（本地演示模式）
-   说明：原原型使用 WorkBuddy 云数据库，考试/演示环境可能无法连接。
-        本版本改用浏览器 localStorage 作为本地数据源，接口与原云端版完全一致，
-        classflow.js 无需任何改动即可运行。
-        所有数据仅存于本机浏览器，不连接云端、不写入任何生产数据。
-   身份：课堂号 + 昵称；教师需口令，仅用于 UI 角色区分。
-   同步：保留 2 秒轮询调度（同一浏览器多标签页通过 storage 事件/轮询共享）。
+   ClassFlow Cloud · 师生双向互动数据层（局域网共享版）
+   说明：本页面与数据都由局域网服务器（server.js）提供，同源访问。
+        所有题目 / 答卷 / 弹幕都读写服务器共享数据库，
+        因此所有电脑看到的是同一份数据，教师端可汇总全部作答。
+        对外接口与云端版 / 本地演示版完全一致，classflow.js 无需改动。
+   身份：课堂号 + 昵称存浏览器本地；教师需口令，仅用于 UI 角色区分。
+   安全边界：教师写操作带 x-cf-role 头，服务端校验；口令为教学演示级，非生产鉴权。
    =========================================================== */
 (function(){
   "use strict";
 
   var CFG = {
-    mode: "local",
+    mode: "lan",
     defaultRoom: "ISAD",
     pollMs: 2000,
-    teacherCode: "isad-teacher-2026",
-    storageKey: "isad_classflow_local_db_v1"
+    teacherCode: "isad-teacher-2026"
   };
 
   var ID_KEY = "isad_classflow_live_identity_v1";
   var state = { identity: null };
 
-  /* ---------------- 本地存储数据层 ---------------- */
-  function emptyDb(){ return { danmaku: [], questions: [], answers: [], seq: { danmaku: 0, questions: 0, answers: 0 } }; }
-  function loadDb(){
-    try {
-      var raw = localStorage.getItem(CFG.storageKey);
-      var db = raw ? JSON.parse(raw) : null;
-      if(!db || !db.danmaku || !db.questions || !db.answers) return emptyDb();
-      if(!db.seq) db.seq = { danmaku:0, questions:0, answers:0 };
-      return db;
-    } catch(e){ return emptyDb(); }
-  }
-  function saveDb(db){
-    try { localStorage.setItem(CFG.storageKey, JSON.stringify(db)); } catch(e){}
-  }
-  function nextId(db, table){
-    db.seq[table] = (db.seq[table] || 0) + 1;
-    return db.seq[table];
-  }
-  function now(){ return new Date().toISOString(); }
   function trim(v){ return String(v == null ? "" : v).trim(); }
-  function roomOf(){ return (state.identity && state.identity.room) || CFG.defaultRoom; }
+  function now(){ return new Date().toISOString(); }
 
+  /* ---------------- 统一请求 ---------------- */
+  function api(path, opts){
+    opts = opts || {};
+    var headers = { "Content-Type": "application/json" };
+    if(state.identity && state.identity.role === "teacher") headers["x-cf-role"] = "teacher";
+    var init = { method: opts.method || "GET", headers: headers };
+    if(opts.body) init.body = JSON.stringify(opts.body);
+    var base = ""; // 同源：页面与 API 同一台服务器
+    return fetch(base + path, init).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){
+        if(!r.ok) throw new Error(j.error || ("请求失败 " + r.status));
+        return j;
+      });
+    }).catch(function(e){
+      if(e && e.message) throw e;
+      throw new Error("无法连接局域网服务器，请确认服务器已启动且地址正确");
+    });
+  }
+
+  /* ---------------- 身份 ---------------- */
   function loadIdentity(){
     try {
       var raw = localStorage.getItem(ID_KEY);
@@ -63,30 +63,18 @@
 
   /* ---------------- 弹幕 ---------------- */
   function sendDanmaku(text){
-    var id = state.identity;
-    if(!id) return Promise.reject(new Error("请先进入课堂"));
+    if(!state.identity) return Promise.reject(new Error("请先进入课堂"));
     var content = trim(text).slice(0, 200);
     if(!content) return Promise.reject(new Error("弹幕内容不能为空"));
-    var db = loadDb();
-    var row = { id: nextId(db, "danmaku"), room: id.room, content: content, nickname: id.nickname, visible: true, created_at: now() };
-    db.danmaku.push(row);
-    saveDb(db);
-    return Promise.resolve([row]);
+    return api("/api/danmaku", { method:"POST", body:{ content:content, nickname:state.identity.nickname, room:state.identity.room } });
   }
   function fetchDanmaku(sinceId, limit){
     var n = parseInt(sinceId, 10) || 0;
-    var db = loadDb();
-    var rows = db.danmaku.filter(function(r){ return r.room === roomOf() && r.id > n; })
-      .sort(function(a,b){ return a.id - b.id; })
-      .slice(0, Math.min(parseInt(limit, 10) || 50, 100));
-    return Promise.resolve(rows.slice());
+    return api("/api/danmaku?since=" + n + "&limit=" + (parseInt(limit, 10) || 50));
   }
   function hideDanmaku(id){
     if(!state.identity || state.identity.role !== "teacher") return Promise.reject(new Error("仅教师可隐藏弹幕"));
-    var db = loadDb(), out = [];
-    db.danmaku.forEach(function(r){ if(r.id === parseInt(id, 10)){ r.visible = false; out.push(r); } });
-    saveDb(db);
-    return Promise.resolve(out);
+    return api("/api/danmaku/" + parseInt(id, 10) + "/hide", { method:"POST" });
   }
 
   /* ---------------- 题目 ---------------- */
@@ -94,66 +82,34 @@
     if(!state.identity || state.identity.role !== "teacher") return Promise.reject(new Error("仅教师可发布题目"));
     var stem = trim(q.stem).slice(0, 500);
     if(!stem) return Promise.reject(new Error("题干不能为空"));
-    var db = loadDb();
-    var row = {
-      id: nextId(db, "questions"),
-      room: roomOf(),
-      stem: stem,
-      options: JSON.stringify((q.options || []).map(function(o){ return trim(o).slice(0, 120); }).filter(Boolean)),
-      answer_index: parseInt(q.answer_index, 10) >= 0 ? parseInt(q.answer_index, 10) : 0,
-      explanation: trim(q.explanation || "").slice(0, 500),
-      published: true,
-      created_at: now(),
-      updated_at: now()
-    };
-    db.questions.push(row);
-    saveDb(db);
-    return Promise.resolve([row]);
+    var options = (q.options || []).map(function(o){ return trim(o).slice(0, 120); }).filter(Boolean);
+    if(options.length < 2) return Promise.reject(new Error("至少填写两个选项"));
+    return api("/api/questions", { method:"POST", body:{
+      stem:stem, options:options, answer_index:q.answer_index, explanation:q.explanation, room:state.identity.room
+    }});
   }
   function fetchQuestions(sinceId, includeAnswer){
     var n = parseInt(sinceId, 10) || 0;
-    if(includeAnswer === true && (!state.identity || state.identity.role !== "teacher")){
-      return Promise.reject(new Error("仅教师可读取题目答案"));
-    }
-    var db = loadDb();
-    var rows = db.questions.filter(function(r){ return r.room === roomOf() && r.published === true && r.id > n; })
-      .sort(function(a,b){ return a.id - b.id; })
-      .slice(0, 100)
-      .map(function(r){
-        var o = { id:r.id, room:r.room, stem:r.stem, options:r.options, published:r.published, created_at:r.created_at };
-        if(includeAnswer === true) o.answer_index = r.answer_index;
-        return o;
-      });
-    return Promise.resolve(rows);
+    var withAnswer = includeAnswer === true ? "&withAnswer=1" : "";
+    return api("/api/questions?since=" + n + withAnswer);
   }
   function withdrawQuestion(id){
     if(!state.identity || state.identity.role !== "teacher") return Promise.reject(new Error("仅教师可撤回题目"));
-    var db = loadDb(), out = [];
-    db.questions.forEach(function(r){
-      if(r.id === parseInt(id, 10)){ r.published = false; r.updated_at = now(); out.push(r); }
-    });
-    saveDb(db);
-    return Promise.resolve(out);
+    return api("/api/questions/" + parseInt(id, 10) + "/withdraw", { method:"POST" });
   }
 
   /* ---------------- 答卷 ---------------- */
   function submitAnswer(questionId, choice){
     if(!state.identity) return Promise.reject(new Error("请先进入课堂"));
-    var qid = parseInt(questionId, 10);
-    var idx = parseInt(choice, 10);
+    var qid = parseInt(questionId, 10), idx = parseInt(choice, 10);
     if(!qid || idx < 0) return Promise.reject(new Error("作答无效"));
-    var db = loadDb();
-    var row = { id: nextId(db, "answers"), question_id: qid, room: roomOf(), display_name: state.identity.nickname, choice: idx, created_at: now() };
-    db.answers.push(row);
-    saveDb(db);
-    return Promise.resolve([row]);
+    return api("/api/answers", { method:"POST", body:{
+      questionId:qid, choice:idx, display_name:state.identity.nickname, room:state.identity.room
+    }});
   }
   function fetchAnswers(questionId){
-    var db = loadDb();
-    var rows = db.answers.filter(function(r){ return r.room === roomOf() && r.question_id === parseInt(questionId, 10); })
-      .sort(function(a,b){ return a.id - b.id; })
-      .slice(0, 500);
-    return Promise.resolve(rows.slice());
+    var qid = parseInt(questionId, 10) || 0;
+    return api("/api/answers?questionId=" + qid);
   }
 
   /* ---------------- 轮询调度 ---------------- */
@@ -168,18 +124,15 @@
     return function(){ stopped = true; clearInterval(timer); };
   }
 
-  /* ---------------- 本地数据管理（供演示/清空） ---------------- */
-  function resetLocalData(){
-    try { localStorage.removeItem(CFG.storageKey); } catch(e){}
-    return true;
-  }
-  function getLocalData(){ return loadDb(); }
+  /* ---------------- 兼容旧接口 ---------------- */
+  function resetLocalData(){ clearIdentity(); return true; }
+  function getLocalData(){ return { mode:"lan", note:"数据存于局域网服务器" }; }
 
   state.identity = loadIdentity();
 
   window.ClassFlowCloud = {
     config: CFG,
-    ready: function(){ return Promise.resolve(true); },
+    ready: function(){ return api("/api/health").then(function(){ return true; }); },
     getIdentity: function(){ return state.identity; },
     setIdentity: setIdentity,
     clearIdentity: clearIdentity,
