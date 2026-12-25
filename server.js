@@ -192,7 +192,12 @@ async function handleApi(req, res, pathname, query) {
     var qid = parseInt(b.questionId, 10), choice = parseInt(b.choice, 10);
     if (!qid || isNaN(choice) || choice < 0) return sendJson(res, 400, { error: '作答无效' });
     var db = loadDb();
-    var row = { id: nextId(db, 'answers'), question_id: qid, room: clean(b.room, 40) || 'ISAD', display_name: clean(b.display_name, 40) || '同学', choice: choice, created_at: now() };
+    var room = clean(b.room, 40) || 'ISAD';
+    var name = clean(b.display_name, 40) || '同学';
+    /* 每人每题只能提交一次：以 课堂号+昵称+题号 作为唯一键 */
+    var dup = db.answers.filter(function(r){ return r.question_id === qid && r.room === room && r.display_name === name; })[0];
+    if (dup) return sendJson(res, 409, { error: '你已提交过本题答案，不能重复提交', duplicate: true, existing: dup });
+    var row = { id: nextId(db, 'answers'), question_id: qid, room: room, display_name: name, choice: choice, created_at: now() };
     db.answers.push(row); saveDb(db);
     return sendJson(res, 200, [row]);
   }

@@ -1035,6 +1035,7 @@
           if(r.visible !== false && (id.role === "teacher" || r.nickname !== id.nickname)) shoot(r.content);
         });
         if(id.role === "teacher") refreshTeacherList();
+        else refreshStudentFeed();
       });
     });
     state.live.qStop = cloud().poll(function(){
@@ -1271,17 +1272,40 @@ function openStudentPanel(id){
       ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
       '<label class="cf-field"><span>发送弹幕到教师端</span><input id="cfLiveDmText" type="text" maxlength="200" placeholder="输入弹幕，回车发送"></label>' +
       '<button type="button" class="cf-btn" data-cf-modal="liveSend">发送弹幕</button>' +
+      '<h4 class="cf-h4">班级弹幕（所有人共享）</h4><div id="cfLiveDmFeed" class="cf-live-list"><div class="cf-empty">暂无弹幕</div></div>' +
       '<h4 class="cf-h4">当前题目</h4><div id="cfLiveQuestion" class="cf-q-card"><div class="cf-empty">等待教师发布题目…</div></div>' +
       '<p class="cf-sub">弹幕与题目每 2 秒自动同步；无需刷新页面。</p>';
     openModal("课堂互动 · 学生端", body, '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
+    refreshStudentFeed();
     var f = byId("cfLiveDmText");
     f.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); sendLive(); } });
+  }
+  function refreshStudentFeed(){
+    var box = byId("cfLiveDmFeed");
+    if(!box || !cloud()) return;
+    cloud().fetchDanmaku(0, 100).then(function(rows){
+      var visible = (rows || []).filter(function(r){ return r.visible !== false; });
+      box.innerHTML = visible.length ? visible.slice().reverse().map(function(r){
+        return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(r.nickname) + "</span>" +
+          '<span class="cf-dm-text">' + esc(r.content) + "</span></div>";
+      }).join("") : '<div class="cf-empty">暂无弹幕</div>';
+    }).catch(function(){});
   }
   function sendLive(){
     var f = byId("cfLiveDmText");
     if(!f || !f.value.trim()){ toast("请输入弹幕内容", "warn"); return; }
     var text = f.value.trim();
-    cloud().sendDanmaku(text).then(function(){ f.value = ""; shoot(text); f.focus(); }).catch(function(err){ toast(err.message, "warn"); });
+    cloud().sendDanmaku(text).then(function(){
+      f.value = ""; shoot(text); f.focus(); refreshStudentFeed();
+    }).catch(function(err){ toast(err.message, "warn"); });
+  }
+  function lockAnsweredOptions(box, choice){
+    Array.prototype.forEach.call(box.querySelectorAll(".cf-q-opt"), function(x, i){
+      x.disabled = true;
+      if(i === choice) x.classList.add("picked");
+    });
+    var hint = byId("cfAnswerHint");
+    if(hint) hint.textContent = "你已提交过本题答案（" + "ABCD"[choice] + "），不能重复作答";
   }
   function showIncomingQuestion(q){
     var box = byId("cfLiveQuestion");
@@ -1292,17 +1316,29 @@ function openStudentPanel(id){
     box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + esc(q.stem) + "</div>" +
       opts.map(function(o, i){
         return '<button type="button" class="cf-q-opt" data-answer="' + q.id + ":" + i + '">' + "ABCD"[i] + ". " + esc(o) + "</button>";
-      }).join("");
+      }).join("") + '<div class="cf-q-hint" id="cfAnswerHint"></div>';
     var mb = state.modal && state.modal.querySelector(".cf-modal-body");
     if(!mb) return;
+    /* 刷新页面后若已作答过本题，直接锁定选项 */
+    var me = cloud().getIdentity && cloud().getIdentity();
+    if(me && cloud().fetchAnswers){
+      cloud().fetchAnswers(q.id).then(function(rows){
+        var mine = (rows || []).filter(function(r){ return r.display_name === me.nickname; })[0];
+        if(mine) lockAnsweredOptions(box, parseInt(mine.choice, 10));
+      }).catch(function(){});
+    }
     mb.onclick = function(e){
       var b = e.target.closest ? e.target.closest("[data-answer]") : null;
       if(!b) return;
+      if(b.disabled || box.querySelector(".cf-q-opt[disabled]")){
+        toast("你已提交过本题答案，不能重复作答", "warn"); return;
+      }
       var parts = b.getAttribute("data-answer").split(":");
       cloud().submitAnswer(parts[0], parts[1]).then(function(){
         toast("已提交答案 " + "ABCD"[parseInt(parts[1], 10)]);
         Array.prototype.forEach.call(box.querySelectorAll(".cf-q-opt"), function(x){ x.classList.remove("picked"); });
         b.classList.add("picked");
+        lockAnsweredOptions(box, parseInt(parts[1], 10));
       }).catch(function(err){ toast(err.message, "warn"); });
     };
   }
